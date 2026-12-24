@@ -3608,6 +3608,8 @@ class EnginePool:
         evicted_any = False
         evicted_count = 0
         reclaim_attempted = False
+        mtp_snapshots_attempted = False
+        mtp_snapshots_released = False
         slots_exhausted = False
         slots_freed = 0
         ane_release_attempted = False
@@ -3627,6 +3629,8 @@ class EnginePool:
                     action = "release_ane"
                 elif slots_freed:
                     action = "release_offload_slots"
+                elif mtp_snapshots_released:
+                    action = "release_mtp_snapshots"
                 elif reclaim_attempted:
                     action = "reclaim_pool"
                 elif evicted_any:
@@ -3670,6 +3674,7 @@ class EnginePool:
                     return (
                         evicted_any
                         or reclaim_attempted
+                        or mtp_snapshots_released
                         or slots_freed > 0
                         or ane_release_attempted
                         or hot_cache_released
@@ -3682,6 +3687,16 @@ class EnginePool:
                         exclude_model_id, request_id
                     )
                     continue
+
+                if not mtp_snapshots_attempted:
+                    mtp_snapshots_attempted = True
+                    dropped = await self._release_mtp_snapshots_for_prefill(
+                        exclude_model_id, request_id
+                    )
+                    if dropped:
+                        mtp_snapshots_released = True
+                        reclaim_attempted = True
+                        continue
 
                 if not slots_exhausted:
                     # The requesting model's MoE offload slots return at its next
@@ -3833,6 +3848,51 @@ class EnginePool:
             model_id,
         )
         return int(released * factor)
+
+    async def _release_mtp_snapshots_for_prefill(
+        self, model_id: str, request_id: str
+    ) -> int:
+        total_dropped = 0
+        total_bytes = 0
+        for entry in self._entries.values():
+            engine = getattr(entry, "engine", None)
+            scheduler = (
+                self._resolve_scheduler_from_engine(engine)
+                if engine is not None
+                else None
+            )
+            prefix_caches = []
+            seen_caches: set[int] = set()
+            for attr in ("block_aware_cache", "_draft_prefix_cache", "prefix_cache"):
+                pc = getattr(scheduler, attr, None)
+                if pc is not None and id(pc) not in seen_caches:
+                    seen_caches.add(id(pc))
+                    prefix_caches.append(pc)
+            for prefix_cache in prefix_caches:
+                clear_fn = getattr(prefix_cache, "clear_mtp_prefix_snapshots", None)
+                if not callable(clear_fn):
+                    continue
+                res = clear_fn()
+                if (
+                    isinstance(res, tuple)
+                    and len(res) == 2
+                    and isinstance(res[0], int)
+                    and isinstance(res[1], int)
+                ):
+                    total_dropped += res[0]
+                    total_bytes += res[1]
+        if total_dropped <= 0:
+            return 0
+        logger.info(
+            "Dropped %d in-memory MTP prefix snapshot(s) (%s) for prefill "
+            "request %s on '%s'",
+            total_dropped,
+            format_size(total_bytes),
+            request_id,
+            model_id,
+        )
+        await self._reclaim_pooled_buffers_for_prefill(model_id, request_id)
+        return total_dropped
 
     @staticmethod
     def _resolve_engine_core_from_engine(engine: object) -> object | None:
