@@ -96,6 +96,8 @@ install_capacity_methods(BatchKVCache)
 _PLE_RUNTIME_MODEL_PATH: Path | None = None
 _PLE_RUNTIME_MODE = "resident"
 _QSA_INDEXER_KV_DTYPE = "bf16"
+_MTP_HEAD_KV_FORMATS = {"bf16": None, "affine8": 8, "affine4": 4}
+_MTP_HEAD_KV_SCHEME = "bf16"
 
 
 def configure_qsa_indexer_runtime(*, indexer_kv_dtype: str = "bf16") -> str:
@@ -107,6 +109,17 @@ def configure_qsa_indexer_runtime(*, indexer_kv_dtype: str = "bf16") -> str:
         )
     _QSA_INDEXER_KV_DTYPE = norm
     return norm
+
+
+def configure_mtp_head_kv_runtime(*, scheme: str = "bf16") -> str:
+    global _MTP_HEAD_KV_SCHEME
+    norm = str(scheme or "bf16").strip().lower()
+    if norm not in _MTP_HEAD_KV_FORMATS:
+        raise ValueError(f"Unsupported mtp_head_kv_scheme: {scheme!r}")
+    _MTP_HEAD_KV_SCHEME = norm
+    return norm
+
+
 _HYPER_SPLIT_INDICES: dict[tuple[int, int], tuple[mx.array, mx.array]] = {}
 
 
@@ -7316,6 +7329,7 @@ class Qwen4ExpMTPModule(nn.Module):
 
     def __init__(self, args: TextConfig):
         super().__init__()
+        self._omlx_head_kv_bits = _MTP_HEAD_KV_FORMATS[_MTP_HEAD_KV_SCHEME]
         self.hidden_size = args.hidden_size
         self.hc_count = args.hc_count
         hc_hidden_size = self.hc_count * self.hidden_size
@@ -7620,7 +7634,12 @@ class LanguageModel(Qwen3_5LanguageModel):
 
     def make_mtp_cache(self):
         mtp = self.get_mtp_module()
-        return [QSAKVCache() for _ in mtp.layers] if mtp is not None else []
+        if mtp is None:
+            return []
+        bits = mtp._omlx_head_kv_bits
+        if bits is None:
+            return [QSAKVCache() for _ in mtp.layers]
+        return [QSAQuantizedKVCache(group_size=64, bits=bits) for _ in mtp.layers]
 
     def _omlx_mtp_sampled_multi_row(self, rows: int, cache) -> bool:
         if rows < _SAMPLED_MULTI_ROW_FROM:

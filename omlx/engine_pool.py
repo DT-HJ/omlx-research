@@ -1376,6 +1376,10 @@ class EnginePool:
         if mtp_active:
             add("mtp_adaptive_max_depth", data.get("mtp_adaptive_max_depth"))
             add("mtp_fixed_depth", data.get("mtp_fixed_depth"))
+            add(
+                "mtp_head_kv_scheme",
+                str(data.get("mtp_head_kv_scheme", "bf16")).strip().lower(),
+            )
         add(
             "activation_fp16_enabled",
             bool(data.get("activation_fp16_enabled", False)),
