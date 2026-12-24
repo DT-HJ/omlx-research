@@ -52,6 +52,23 @@ NB_MODULE(_ext, m) {
       "dimension_tile"_a = 32,
       "stream"_a = nb::none());
   m.def(
+      "sparse_gqa_attention_affine",
+      &omlx::attention::sparse_gqa_attention_affine,
+      "queries"_a,
+      "key_words"_a,
+      "key_scales"_a,
+      "key_biases"_a,
+      "value_words"_a,
+      "value_scales"_a,
+      "value_biases"_a,
+      "selected_blocks"_a,
+      "scale"_a,
+      "q_offset"_a,
+      "bits"_a,
+      "key_tile"_a = 128,
+      "dimension_tile"_a = 32,
+      "stream"_a = nb::none());
+  m.def(
       "sparse_mla_attention",
       &omlx::attention::sparse_mla_attention,
       "q_latent"_a,

@@ -189,7 +189,14 @@ def test_qwen4_prefill_profile_gathered_core_caps_score_matrix():
     assert gathered < 12 * 1024**3
 
 
-def test_qwen4_affine8_admission_prices_packed_qsa_kv():
+@pytest.mark.parametrize("packed_kernel", [False, True])
+def test_qwen4_affine8_admission_prices_packed_qsa_kv(monkeypatch, packed_kernel):
+    monkeypatch.setattr(
+        "omlx.memory_monitor._qwen4_packed_kv_attention", lambda: packed_kernel
+    )
+    monkeypatch.setattr(
+        "omlx.memory_monitor._qwen4_dense_kv_max_tokens", lambda _: 65_536
+    )
     config = SimpleNamespace(
         model_type="qwen4_exp",
         num_hidden_layers=40,
@@ -222,13 +229,15 @@ def test_qwen4_affine8_admission_prices_packed_qsa_kv():
     assert sched.memory_monitor.is_qwen4_gathered_prefill_profile() is True
     per_token = 9 * 2 * 2 * 272 + 2 * 2 * 512 + 10 * 64
     assert sched.memory_monitor.estimate_prompt_kv_bytes(1000) == per_token * 1000
-    dequantized_layer = 2 * 2 * 256 * 2 * 131_072
-    assert (
-        sched.memory_monitor.estimate_chunk_transient_bytes(
-            32, 131_072, gathered_core=True
-        )
-        > dequantized_layer
+    dequantized_layer = 2 * 2 * 256 * 2 * 262_144
+    transient = sched.memory_monitor.estimate_chunk_transient_bytes(
+        32, 262_144, gathered_core=True
     )
+    assert (transient > dequantized_layer) is not packed_kernel
+    short = sched.memory_monitor.estimate_chunk_transient_bytes(
+        32, 16_384, gathered_core=True
+    )
+    assert short > 2 * 2 * 256 * 2 * 16_384
 
 
 class TestSetModelInfoForMonitorVLMWalk:
