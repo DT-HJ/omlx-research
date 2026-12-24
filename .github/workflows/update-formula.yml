@@ -1,8 +1,7 @@
 name: Update Homebrew formula
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
 
 # Two releases landing back-to-back race the direct push to main: the loser
 # fails on a non-fast-forward and the formula stays stale at the older tag.

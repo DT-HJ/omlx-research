@@ -6,8 +6,6 @@ name: Build wheels
 # to much slower generic kernels; see #2137 / #2208).
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:

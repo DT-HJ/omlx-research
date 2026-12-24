@@ -1,12 +1,6 @@
 name: Triage
 
 on:
-  issue_comment:
-    types: [created]
-  pull_request_target:
-    types: [opened, edited, reopened, ready_for_review]
-  schedule:
-    - cron: "0 19 * * *"
   workflow_dispatch:
 
 concurrency:
