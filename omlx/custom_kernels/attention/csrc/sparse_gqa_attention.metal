@@ -26,3 +26,28 @@
 
 instantiate_qwen4_sparse_gqa_tiles(8);
 instantiate_qwen4_sparse_gqa_tiles(12);
+
+// The same attention reading MLX affine 4/8-bit (group 64) K/V directly.
+#define instantiate_qwen4_sparse_gqa_affine(tname, dtype, bits, bk, dc, gqa)   \
+  instantiate_kernel("qwen4_qsa_sparse_gqa_affine" #bits "_" #tname "_bk" #bk  \
+                     "_dc" #dc "_gqa" #gqa "_hp16_d256_wm2",                   \
+                     qwen4_qsa_sparse_gqa_affine_attention, dtype, bits, bk,   \
+                     dc, gqa, 16, 256, 2, uint, float)
+
+#define instantiate_qwen4_sparse_gqa_affine_tiles(bits, gqa)                   \
+  instantiate_qwen4_sparse_gqa_affine(float16, half, bits, 128, 32, gqa);      \
+  instantiate_qwen4_sparse_gqa_affine(float16, half, bits, 256, 32, gqa);      \
+  instantiate_qwen4_sparse_gqa_affine(float16, half, bits, 64, 64, gqa);       \
+  instantiate_qwen4_sparse_gqa_affine(float16, half, bits, 128, 64, gqa);      \
+  instantiate_qwen4_sparse_gqa_affine(bfloat16, bfloat16_t, bits, 128, 32,     \
+                                      gqa);                                    \
+  instantiate_qwen4_sparse_gqa_affine(bfloat16, bfloat16_t, bits, 256, 32,     \
+                                      gqa);                                    \
+  instantiate_qwen4_sparse_gqa_affine(bfloat16, bfloat16_t, bits, 64, 64,      \
+                                      gqa);                                    \
+  instantiate_qwen4_sparse_gqa_affine(bfloat16, bfloat16_t, bits, 128, 64, gqa)
+
+instantiate_qwen4_sparse_gqa_affine_tiles(4, 8);
+instantiate_qwen4_sparse_gqa_affine_tiles(4, 12);
+instantiate_qwen4_sparse_gqa_affine_tiles(8, 8);
+instantiate_qwen4_sparse_gqa_affine_tiles(8, 12);

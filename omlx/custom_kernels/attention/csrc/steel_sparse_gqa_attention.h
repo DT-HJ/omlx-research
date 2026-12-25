@@ -38,6 +38,51 @@ struct Qwen4SparseDivOp {
   }
 };
 
+// One thread's share of a K/V row: eight consecutive elements of token row
+// ``pos`` starting at dimension ``d`` (a multiple of eight).
+template <typename T> struct Qwen4QSADenseRows {
+  const device T *base;
+  int64_t row_stride;
+
+  METAL_FUNC uint4 load(int pos, int d) const thread {
+    return *((const device uint4 *)(base + size_t(pos) * row_stride + d));
+  }
+};
+
+// MLX affine rows with one scale and bias per 64 elements, dequantized exactly
+// as mx.dequantize does it: in FP32 with a single rounding to T. Reading the
+// packed rows here avoids dequantizing the whole cached history first.
+template <typename T, int BITS> struct Qwen4QSAAffineRows {
+  const device uint32_t *words;
+  const device T *scales;
+  const device T *biases;
+  int64_t word_stride;
+  int64_t scale_stride;
+  int64_t bias_stride;
+
+  METAL_FUNC uint4 load(int pos, int d) const thread {
+    static_assert(BITS == 4 || BITS == 8, "Affine K/V rows are 4 or 8 bit.");
+    constexpr int per_word = 32 / BITS;
+    constexpr uint32_t mask = (1u << BITS) - 1u;
+    const size_t row = size_t(pos);
+    const float scale = float(scales[row * scale_stride + d / 64]);
+    const float bias = float(biases[row * bias_stride + d / 64]);
+    const device uint32_t *packed = words + row * word_stride + d / per_word;
+    uint4 out;
+    thread T *values = (thread T *)&out;
+    STEEL_PRAGMA_UNROLL
+    for (int w = 0; w < 8 / per_word; ++w) {
+      const uint32_t bits = packed[w];
+      STEEL_PRAGMA_UNROLL
+      for (int e = 0; e < per_word; ++e) {
+        values[w * per_word + e] =
+            static_cast<T>(float((bits >> (BITS * e)) & mask) * scale + bias);
+      }
+    }
+    return out;
+  }
+};
+
 // Exact Qwen4 QSA main attention over query-specific selected four-token
 // blocks.
 //
@@ -62,18 +107,21 @@ template <
     int D,
     int WM,
     typename IndexT,
-    typename AccumType = float>
-[[kernel, max_total_threads_per_threadgroup(WM * 32)]] void
-qwen4_qsa_sparse_gqa_attention(
-    const device T* Q [[buffer(0)]],
-    const device T* K [[buffer(1)]],
-    const device T* V [[buffer(2)]],
-    const device IndexT* Topk [[buffer(3)]],
-    device T* O [[buffer(4)]],
-    const constant Qwen4QSASparseGQAParams* params [[buffer(5)]],
-    uint simd_lane_id [[thread_index_in_simdgroup]],
-    uint simd_group_id [[simdgroup_index_in_threadgroup]],
-    uint3 tid [[threadgroup_position_in_grid]]) { // clang-format on
+    typename AccumType,
+    typename Rows>
+METAL_FUNC void qwen4_qsa_sparse_gqa_body(
+    const device T* Q,
+    const thread Rows& k_rows,
+    const thread Rows& v_rows,
+    const device IndexT* Topk,
+    device T* O,
+    const constant Qwen4QSASparseGQAParams* params,
+    threadgroup T* Qs,
+    threadgroup T* KVs,
+    threadgroup int* selected,
+    uint simd_lane_id,
+    uint simd_group_id,
+    uint3 tid) { // clang-format on
 
   constexpr short kFragSize = 8;
   constexpr short padQ = 16 / sizeof(T);
@@ -104,10 +152,6 @@ qwen4_qsa_sparse_gqa_attention(
   const int kv_head = int(tid.y);
   const int b = int(tid.z);
 
-  threadgroup T Qs[H_PAD * LDQ];
-  threadgroup T KVs[(BK * LDV > DC * LDK) ? BK * LDV : DC * LDK];
-  threadgroup int selected[BK];
-
   using MMAFragAcc = BaseMMAFrag<AccumType, kFragSize, kFragSize>;
   MMATile<AccumType, TQ, 1, MMAFragAcc> Qtile;
   MMATile<AccumType, 1, TK, MMAFragAcc> Ktile;
@@ -137,10 +181,6 @@ qwen4_qsa_sparse_gqa_attention(
   const device T *q_base = Q + size_t(b) * params->Q_strides[0] +
                            size_t(query_head_base) * params->Q_strides[1] +
                            size_t(q_pos) * params->Q_strides[2];
-  const device T *k_base = K + size_t(b) * params->K_strides[0] +
-                           size_t(kv_head) * params->K_strides[1];
-  const device T *v_base = V + size_t(b) * params->V_strides[0] +
-                           size_t(kv_head) * params->V_strides[1];
   const device IndexT *topk_base = Topk + size_t(b) * params->Topk_strides[0] +
                                    size_t(q_pos) * params->Topk_strides[2];
 
@@ -198,14 +238,9 @@ qwen4_qsa_sparse_gqa_attention(
         const int k = elem / (DC / 8);
         const int d8 = elem - k * (DC / 8);
         const int k_pos = selected[k];
-        uint4 word = uint4(0);
-        if (k_pos >= 0) {
-          word = *((const device uint4 *)(k_base +
-                                          size_t(k_pos) * params->K_strides[2] +
-                                          dbase) +
-                   d8);
-        }
-        thread T *values = (thread T *)&word;
+        const uint4 word =
+            k_pos >= 0 ? k_rows.load(k_pos, dbase + d8 * 8) : uint4(0);
+        const thread T *values = (const thread T *)&word;
         const int d = d8 * 8;
         STEEL_PRAGMA_UNROLL
         for (short e = 0; e < 8; ++e) {
@@ -280,14 +315,8 @@ qwen4_qsa_sparse_gqa_attention(
         const int k = elem / (DC / 8);
         const int d8 = elem - k * (DC / 8);
         const int k_pos = selected[k];
-        uint4 word = uint4(0);
-        if (k_pos >= 0) {
-          word = *((const device uint4 *)(v_base +
-                                          size_t(k_pos) * params->V_strides[2] +
-                                          dbase) +
-                   d8);
-        }
-        *((threadgroup uint4 *)(KVs + k * LDV) + d8) = word;
+        *((threadgroup uint4 *)(KVs + k * LDV) + d8) =
+            k_pos >= 0 ? v_rows.load(k_pos, dbase + d8 * 8) : uint4(0);
       }
       threadgroup_barrier(mem_flags::mem_threadgroup);
       STEEL_PRAGMA_UNROLL
@@ -319,4 +348,91 @@ qwen4_qsa_sparse_gqa_attention(
     Otile.template store_safe<T, 1, 1>(out, params->O_strides[1],
                                        short2(D - sn, rows_left));
   }
+}
+
+// Threadgroup scratch of one (query row, KV head) threadgroup.
+#define QWEN4_QSA_SPARSE_GQA_SCRATCH(T)                                        \
+  threadgroup T Qs[H_PAD * (DC + 16 / sizeof(T))];                             \
+  threadgroup T KVs[(BK * (DC + 16 / sizeof(T)) > DC * (BK + 16 / sizeof(T)))  \
+                        ? BK * (DC + 16 / sizeof(T))                           \
+                        : DC * (BK + 16 / sizeof(T))];                         \
+  threadgroup int selected[BK]
+
+// clang-format off
+template <
+    typename T,
+    int BK,
+    int DC,
+    int GQA,
+    int H_PAD,
+    int D,
+    int WM,
+    typename IndexT,
+    typename AccumType = float>
+[[kernel, max_total_threads_per_threadgroup(WM * 32)]] void
+qwen4_qsa_sparse_gqa_attention(
+    const device T* Q [[buffer(0)]],
+    const device T* K [[buffer(1)]],
+    const device T* V [[buffer(2)]],
+    const device IndexT* Topk [[buffer(3)]],
+    device T* O [[buffer(4)]],
+    const constant Qwen4QSASparseGQAParams* params [[buffer(5)]],
+    uint simd_lane_id [[thread_index_in_simdgroup]],
+    uint simd_group_id [[simdgroup_index_in_threadgroup]],
+    uint3 tid [[threadgroup_position_in_grid]]) { // clang-format on
+  QWEN4_QSA_SPARSE_GQA_SCRATCH(T);
+  const size_t kv_head = tid.y;
+  const size_t b = tid.z;
+  const Qwen4QSADenseRows<T> k_rows{
+      K + b * params->K_strides[0] + kv_head * params->K_strides[1],
+      params->K_strides[2]};
+  const Qwen4QSADenseRows<T> v_rows{
+      V + b * params->V_strides[0] + kv_head * params->V_strides[1],
+      params->V_strides[2]};
+  qwen4_qsa_sparse_gqa_body<T, BK, DC, GQA, H_PAD, D, WM, IndexT, AccumType>(
+      Q, k_rows, v_rows, Topk, O, params, Qs, KVs, selected, simd_lane_id,
+      simd_group_id, tid);
+}
+
+// clang-format off
+template <
+    typename T,
+    int BITS,
+    int BK,
+    int DC,
+    int GQA,
+    int H_PAD,
+    int D,
+    int WM,
+    typename IndexT,
+    typename AccumType = float>
+[[kernel, max_total_threads_per_threadgroup(WM * 32)]] void
+qwen4_qsa_sparse_gqa_affine_attention(
+    const device T* Q [[buffer(0)]],
+    const device uint32_t* Kw [[buffer(1)]],
+    const device T* Ks [[buffer(2)]],
+    const device T* Kb [[buffer(3)]],
+    const device uint32_t* Vw [[buffer(4)]],
+    const device T* Vs [[buffer(5)]],
+    const device T* Vb [[buffer(6)]],
+    const device IndexT* Topk [[buffer(7)]],
+    device T* O [[buffer(8)]],
+    const constant Qwen4QSASparseGQAParams* params [[buffer(9)]],
+    const constant Qwen4QSAAffineStrides* rows [[buffer(10)]],
+    uint simd_lane_id [[thread_index_in_simdgroup]],
+    uint simd_group_id [[simdgroup_index_in_threadgroup]],
+    uint3 tid [[threadgroup_position_in_grid]]) { // clang-format on
+  QWEN4_QSA_SPARSE_GQA_SCRATCH(T);
+  const size_t kv_head = tid.y;
+  const Qwen4QSAAffineRows<T, BITS> k_rows{
+      Kw + kv_head * rows->Kw_strides[0], Ks + kv_head * rows->Ks_strides[0],
+      Kb + kv_head * rows->Kb_strides[0], rows->Kw_strides[1],
+      rows->Ks_strides[1], rows->Kb_strides[1]};
+  const Qwen4QSAAffineRows<T, BITS> v_rows{
+      Vw + kv_head * rows->Vw_strides[0], Vs + kv_head * rows->Vs_strides[0],
+      Vb + kv_head * rows->Vb_strides[0], rows->Vw_strides[1],
+      rows->Vs_strides[1], rows->Vb_strides[1]};
+  qwen4_qsa_sparse_gqa_body<T, BK, DC, GQA, H_PAD, D, WM, IndexT, AccumType>(
+      Q, k_rows, v_rows, Topk, O, params, Qs, KVs, selected, simd_lane_id,
+      simd_group_id, tid);
 }

@@ -84,6 +84,17 @@ struct Qwen4QSASparseGQAParams {
   int64_t O_strides[3]; ///< Output strides (B, H, L, D = 1)
 };
 
+/// {KV head, token} strides of the packed words, scales and biases of
+/// batch-one affine-quantized K/V.
+struct Qwen4QSAAffineStrides {
+  int64_t Kw_strides[2];
+  int64_t Ks_strides[2];
+  int64_t Kb_strides[2];
+  int64_t Vw_strides[2];
+  int64_t Vs_strides[2];
+  int64_t Vb_strides[2];
+};
+
 struct AttnChunkReduceParams {
   int C; ///< Number of key chunks
   int H; ///< Heads

@@ -1338,6 +1338,24 @@ class _DeepSeekV4PrefillMemoryProfile:
         return max(candidates, default=0)
 
 
+def _qwen4_packed_kv_attention() -> bool:
+    try:
+        from mlx_vlm.models.qwen4_exp import qsa_fast
+    except Exception:
+        return False
+    probe = getattr(qsa_fast, "affine_sparse_gqa_available", None)
+    return bool(probe and probe())
+
+
+def _qwen4_dense_kv_max_tokens(kv_dtype_size: float) -> int:
+    try:
+        from mlx_vlm.models.qwen4_exp import qsa_fast
+    except Exception:
+        return 0
+    probe = getattr(qsa_fast, "dense_kv_max_tokens", None)
+    return int(probe(4 if kv_dtype_size < 1 else 8)) if probe else 0
+
+
 @dataclass(frozen=True)
 class _Qwen4ExpPrefillMemoryProfile:
     """Prefill estimator for Qwen4 / Flash-Next hybrid GDN + QSA.
@@ -1428,7 +1446,12 @@ class _Qwen4ExpPrefillMemoryProfile:
                 self.num_attention_heads * query_tokens * self.head_dim * 4
             )
             core = int(output + tile_scores)
-        if self.kv_dtype_size != self.dtype_size:
+        if self.kv_dtype_size != self.dtype_size and not (
+            gathered_core
+            and kv_len > self.indexer_budget
+            and _qwen4_packed_kv_attention()
+            and kv_len > _qwen4_dense_kv_max_tokens(self.kv_dtype_size)
+        ):
             core += int(
                 2
                 * self.num_kv_heads

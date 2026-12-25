@@ -186,6 +186,42 @@ def sparse_gqa_attention(
     )
 
 
+def sparse_gqa_attention_affine(
+    queries: mx.array,
+    keys: tuple[mx.array, mx.array, mx.array],
+    values: tuple[mx.array, mx.array, mx.array],
+    selected_blocks: mx.array,
+    scale: float,
+    q_offset: int,
+    bits: int,
+    *,
+    key_tile: int = 128,
+    dimension_tile: int = 32,
+    stream=None,
+) -> mx.array:
+    """:func:`sparse_gqa_attention` over affine-quantized K/V.
+
+    ``keys`` and ``values`` are MLX ``(words, scales, biases)`` triples with 4
+    or 8 bits and group size 64. Rows are dequantized inside the kernel, so no
+    dense copy of the cached history is made.
+    """
+
+    if _ext is None or not hasattr(_ext, "sparse_gqa_attention_affine"):
+        raise RuntimeError("sparse_gqa_attention_affine native kernel is unavailable")
+    return _ext.sparse_gqa_attention_affine(
+        queries,
+        *keys,
+        *values,
+        selected_blocks,
+        scale,
+        q_offset,
+        bits,
+        key_tile,
+        dimension_tile,
+        **_native_stream_kwargs(stream),
+    )
+
+
 def roll_rows(
     x: mx.array,
     shifts: mx.array,
