@@ -367,6 +367,153 @@ def test_structured_output_prompt(
     assert ("Warning" in response.headers) == fallback
 
 
+def _setup_muse_glimmer_mock(engine, monkeypatch, *, with_compiler: bool = True):
+    engine._model_type = "muse_glimmer"
+    if with_compiler:
+        compiled_grammar = object()
+        compiler = Mock(
+            spec_set=[
+                "compile_builtin_json_grammar",
+                "compile_json_schema",
+                "compile_structural_tag",
+            ]
+        )
+        compiler.compile_builtin_json_grammar.return_value = compiled_grammar
+        compiler.compile_json_schema.return_value = compiled_grammar
+        compiler.compile_structural_tag.return_value = compiled_grammar
+        engine._grammar_compiler = compiler
+
+    async def chat(messages, **kwargs):
+        engine.recorded_chat_kwargs.append(kwargs)
+        return MockGenerationOutput(text='{"answer":"done"}')
+
+    monkeypatch.setattr(engine, "chat", chat)
+
+
+@pytest.mark.parametrize("endpoint", ["chat/completions", "responses"])
+def test_muse_glimmer_forwards_json_schema_response_format_to_template(
+    client_with_mcp, engine, monkeypatch, endpoint
+):
+    _setup_muse_glimmer_mock(engine, monkeypatch)
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
+    messages = [{"role": "user", "content": "Check the weather."}]
+    payload = {"model": "test-model", "tool_choice": "none"}
+    format_spec = {"name": "answer", "schema": schema}
+    if endpoint == "responses":
+        payload["input"] = messages
+        payload["text"] = {"format": {"type": "json_schema", **format_spec}}
+    else:
+        payload["messages"] = messages
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": format_spec,
+        }
+    response = client_with_mcp.post(f"/v1/{endpoint}", json=payload)
+    assert response.status_code == 200, response.text
+    expected = {"type": "json_schema", "json_schema": {"schema": schema}}
+    assert (
+        engine.recorded_count_calls[-1]["chat_template_kwargs"]["response_format"]
+        == expected
+    )
+    assert (
+        engine.recorded_chat_kwargs[-1]["chat_template_kwargs"]["response_format"]
+        == expected
+    )
+
+
+def test_muse_glimmer_forwards_structured_outputs_json_schema_to_template(
+    client_with_mcp, engine, monkeypatch
+):
+    _setup_muse_glimmer_mock(engine, monkeypatch)
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
+    response = client_with_mcp.post(
+        "/v1/chat/completions",
+        json={
+            "model": "test-model",
+            "tool_choice": "none",
+            "messages": [{"role": "user", "content": "Check the weather."}],
+            "structured_outputs": {"json_schema": schema},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert engine.recorded_chat_kwargs[-1]["chat_template_kwargs"][
+        "response_format"
+    ] == {"type": "json_schema", "json_schema": {"schema": schema}}
+
+
+def test_muse_glimmer_template_response_format_guards(
+    client_with_mcp, engine, monkeypatch
+):
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
+    messages = [{"role": "user", "content": "Check the weather."}]
+    json_schema_rf = {
+        "type": "json_schema",
+        "json_schema": {"name": "answer", "schema": schema},
+    }
+
+    _setup_muse_glimmer_mock(engine, monkeypatch, with_compiler=False)
+    resp = client_with_mcp.post(
+        "/v1/chat/completions",
+        json={
+            "model": "test-model",
+            "tool_choice": "none",
+            "messages": messages,
+            "response_format": json_schema_rf,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert "response_format" not in (
+        engine.recorded_chat_kwargs[-1].get("chat_template_kwargs") or {}
+    )
+
+    _setup_muse_glimmer_mock(engine, monkeypatch, with_compiler=True)
+    resp = client_with_mcp.post(
+        "/v1/chat/completions",
+        json={
+            "model": "test-model",
+            "tool_choice": "none",
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert "response_format" not in (
+        engine.recorded_chat_kwargs[-1].get("chat_template_kwargs") or {}
+    )
+
+    caller_rf = {"type": "json_schema", "json_schema": {"schema": {"type": "boolean"}}}
+    resp = client_with_mcp.post(
+        "/v1/chat/completions",
+        json={
+            "model": "test-model",
+            "tool_choice": "none",
+            "messages": messages,
+            "response_format": json_schema_rf,
+            "chat_template_kwargs": {"response_format": caller_rf},
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert (
+        engine.recorded_chat_kwargs[-1]["chat_template_kwargs"]["response_format"]
+        == caller_rf
+    )
+
+    engine._model_type = "llama"
+    resp = client_with_mcp.post(
+        "/v1/chat/completions",
+        json={
+            "model": "test-model",
+            "tool_choice": "none",
+            "messages": messages,
+            "response_format": json_schema_rf,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert "response_format" not in (
+        engine.recorded_chat_kwargs[-1].get("chat_template_kwargs") or {}
+    )
+
+
 class TestToolChoiceNoneSuppressesTemplateExposure:
     """Regression test for a real bug found in /v1/responses.
 
