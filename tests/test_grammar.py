@@ -755,6 +755,207 @@ class TestMuseGlimmerStructuralTag:
         self._accept(matcher, [*self._JSON, "<|eot|>"])
         assert matcher.is_terminated()
 
+    @requires_xgrammar
+    def test_repeated_reasoning_blocks_before_answer(self):
+        matcher = xgr.GrammarMatcher(self._compile())
+        self._accept(
+            matcher,
+            [
+                " to",
+                "=self",
+                "<|message|>",
+                "Ok",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=self",
+                "<|message|>",
+                "Ok",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=user",
+                "<|message|>",
+                *self._JSON,
+                "<|eot|>",
+            ],
+        )
+        assert matcher.is_terminated()
+
+    @requires_xgrammar
+    def test_tool_calls_allowed_when_tools_provided(self):
+        vocab = [
+            *self._VOCAB,
+            "=get_weather",
+            "=get_weather.get_weather",
+            "=search_web",
+            "=fs.read",
+            "=commentary",
+            "=unknown_tool",
+            "<atem:function_calls>",
+            "</atem:function_calls>",
+        ]
+        stops = [vocab.index("<|eot|>"), vocab.index("<|end_of_text|>")]
+        compiler = xgr.GrammarCompiler(xgr.TokenizerInfo(vocab, stop_token_ids=stops))
+        engine = SimpleNamespace(model_type="muse_glimmer", grammar_compiler=compiler)
+        parser = _grammar_reasoning_parser(engine, None)
+        tools = [
+            {
+                "type": "function",
+                "function": {"name": "get_weather", "parameters": {"type": "object"}},
+            },
+            {
+                "type": "function",
+                "function": {"name": "search_web", "parameters": {"type": "object"}},
+            },
+            {
+                "type": "namespace",
+                "name": "fs",
+                "tools": [
+                    {
+                        "type": "function",
+                        "function": {"name": "read", "parameters": {"type": "object"}},
+                    }
+                ],
+            },
+            {
+                "type": "function",
+                "function": {"name": "user", "parameters": {"type": "object"}},
+            },
+        ]
+        compiled_with_tools = _compile_grammar_for_request(
+            engine,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "r", "schema": self._SCHEMA["json_schema"]},
+            },
+            reasoning_parser=parser,
+            tools=tools,
+        )
+        compiled_no_tools = _compile_grammar_for_request(
+            engine,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "r", "schema": self._SCHEMA["json_schema"]},
+            },
+            reasoning_parser=parser,
+            tools=None,
+        )
+
+        def accept_all(compiled, tokens):
+            m = xgr.GrammarMatcher(compiled)
+            for token in tokens:
+                assert m.accept_token(vocab.index(token)), token
+            assert m.is_terminated()
+
+        accept_all(
+            compiled_with_tools,
+            [
+                " to",
+                "=self",
+                "<|message|>",
+                "Ok",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=commentary",
+                "<|message|>",
+                "Ok",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=get_weather",
+                "<|message|>",
+                "<atem:function_calls>",
+                "Ok",
+                "</atem:function_calls>",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=search_web",
+                "<|message|>",
+                "<atem:function_calls>",
+                "Ok",
+                "</atem:function_calls>",
+                "<|eot|>",
+            ],
+        )
+        accept_all(
+            compiled_with_tools,
+            [
+                "to",
+                "=get_weather",
+                "<|message|>",
+                "<atem:function_calls>",
+                "Ok",
+                "</atem:function_calls>",
+                "<|eot|>",
+            ],
+        )
+        accept_all(
+            compiled_with_tools,
+            [
+                " to",
+                "=commentary",
+                "<|message|>",
+                "Ok",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=get_weather.get_weather",
+                "<|message|>",
+                "<atem:function_calls>",
+                "Ok",
+                "</atem:function_calls>",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=fs.read",
+                "<|message|>",
+                "<atem:function_calls>",
+                "Ok",
+                "</atem:function_calls>",
+                "<|eot|>",
+            ],
+        )
+        accept_all(
+            compiled_with_tools,
+            [
+                " to",
+                "=self",
+                "<|message|>",
+                "Ok",
+                "<|eom|>",
+                "<|start|>",
+                "assistant",
+                " to",
+                "=user",
+                "<|message|>",
+                *self._JSON,
+                "<|eot|>",
+            ],
+        )
+
+        user_bypass = xgr.GrammarMatcher(compiled_with_tools)
+        for token in [" to", "=user", "<|message|>"]:
+            assert user_bypass.accept_token(vocab.index(token))
+        assert not user_bypass.accept_token(vocab.index("<atem:function_calls>"))
+
+        undeclared = xgr.GrammarMatcher(compiled_with_tools)
+        assert undeclared.accept_token(vocab.index(" to"))
+        assert not undeclared.accept_token(vocab.index("=unknown_tool"))
+
+        no_tools_matcher = xgr.GrammarMatcher(compiled_no_tools)
+        assert no_tools_matcher.accept_token(vocab.index(" to"))
+        assert not no_tools_matcher.accept_token(vocab.index("=get_weather"))
+
 
 class TestCompileBareGrammar:
     """Tests for _compile_bare_grammar."""
