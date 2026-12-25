@@ -57,8 +57,17 @@ MUSE_GLIMMER_MODEL_TYPES = frozenset({"muse_glimmer", "muse_spark"})
 # The generation prompt ends at "<|start|>assistant"; the streaming
 # detokenizer may strip the leading space before "to=", so allow both.
 _MUSE_ANSWER_AFTER_HEADER = f"{_MUSE_START}assistant to=user{_MUSE_MESSAGE}"
+_MUSE_THINKING_AFTER_HEADER = f"{_MUSE_START}assistant to=self{_MUSE_MESSAGE}"
+_MUSE_COMMENTARY_AFTER_HEADER = f"{_MUSE_START}assistant to=commentary{_MUSE_MESSAGE}"
+_MUSE_TOOL_AFTER_PREFIX = f"{_MUSE_START}assistant to="
 _MUSE_DIRECT_HEADERS = (f" to=user{_MUSE_MESSAGE}", f"to=user{_MUSE_MESSAGE}")
 _MUSE_THINKING_HEADERS = (f" to=self{_MUSE_MESSAGE}", f"to=self{_MUSE_MESSAGE}")
+_MUSE_COMMENTARY_HEADERS = (
+    f" to=commentary{_MUSE_MESSAGE}",
+    f"to=commentary{_MUSE_MESSAGE}",
+)
+_MUSE_ATEM_OPEN = "<atem:function_calls>"
+_MUSE_ATEM_CLOSE = "</atem:function_calls>"
 
 _RECIPIENT_RE = re.compile(r"\bto=([^\s<]+)")
 
@@ -429,7 +438,132 @@ class MuseGlimmerOutputParserSession:
         )
 
 
-def compile_muse_glimmer_grammar(compiler, fmt: dict, *, max_whitespace_cnt: int):
+def _muse_tool_recipient_pattern(tools: list[dict]) -> str | None:
+    names: set[str] = set()
+    for tool in tools:
+        if not isinstance(tool, dict):
+            continue
+        if tool.get("type") == "namespace":
+            ns = tool.get("name")
+            members = tool.get("tools")
+            if isinstance(ns, str) and ns and isinstance(members, list):
+                for member in members:
+                    if not isinstance(member, dict):
+                        continue
+                    mfn = (
+                        member.get("function")
+                        if isinstance(member.get("function"), dict)
+                        else member
+                    )
+                    mname = mfn.get("name")
+                    if isinstance(mname, str) and mname:
+                        names.add(f"{ns}.{mname}")
+            continue
+        fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+        name = fn.get("name")
+        if isinstance(name, str) and name:
+            names.add(name)
+    names -= {"self", "user", "commentary"}
+    if not names:
+        return None
+    parts = ["tool"]
+    for name in sorted(names):
+        escaped = re.escape(name)
+        if "." not in name:
+            escaped = rf"{escaped}(\.[A-Za-z0-9_.-]+)?"
+        parts.append(escaped)
+    return f"({'|'.join(parts)})"
+
+
+def _muse_tool_calls_format(
+    recipient_pattern: str, *, first: bool, max_whitespace_cnt: int
+) -> dict:
+    ws = {"type": "regex", "pattern": rf"[ \t\r\n]{{0,{max_whitespace_cnt}}}"}
+    tool_body = {
+        "type": "sequence",
+        "elements": [
+            ws,
+            {
+                "type": "tag",
+                "begin": _MUSE_ATEM_OPEN,
+                "content": {
+                    "type": "any_text",
+                    "excludes": [*_MUSE_MARKERS, _MUSE_ATEM_CLOSE],
+                },
+                "end": _MUSE_ATEM_CLOSE,
+            },
+            ws,
+        ],
+    }
+    body_tag = {"type": "tag", "begin": _MUSE_MESSAGE, "content": tool_body, "end": ""}
+    next_call = {
+        "type": "sequence",
+        "elements": [
+            {"type": "const_string", "value": _MUSE_TOOL_AFTER_PREFIX},
+            {"type": "regex", "pattern": recipient_pattern},
+            body_tag,
+        ],
+    }
+    more_calls = {
+        "type": "star",
+        "content": {
+            "type": "sequence",
+            "elements": [
+                {"type": "const_string", "value": _MUSE_EOM},
+                next_call,
+            ],
+        },
+    }
+    after_calls = {"type": "sequence", "elements": [next_call, more_calls]}
+    commentary_body = {"type": "any_text", "excludes": list(_MUSE_MARKERS)}
+    if not first:
+        commentary_then_calls = {
+            "type": "sequence",
+            "elements": [
+                {
+                    "type": "tag",
+                    "begin": _MUSE_COMMENTARY_AFTER_HEADER,
+                    "content": commentary_body,
+                    "end": _MUSE_EOM,
+                },
+                after_calls,
+            ],
+        }
+        return {"type": "or", "elements": [after_calls, commentary_then_calls]}
+    first_call = {
+        "type": "sequence",
+        "elements": [
+            {"type": "regex", "pattern": r" ?to=" + recipient_pattern},
+            body_tag,
+        ],
+    }
+    direct_calls = {"type": "sequence", "elements": [first_call, more_calls]}
+    options = [direct_calls]
+    for header in _MUSE_COMMENTARY_HEADERS:
+        options.append(
+            {
+                "type": "sequence",
+                "elements": [
+                    {
+                        "type": "tag",
+                        "begin": header,
+                        "content": commentary_body,
+                        "end": _MUSE_EOM,
+                    },
+                    after_calls,
+                ],
+            }
+        )
+    return {"type": "or", "elements": options}
+
+
+def compile_muse_glimmer_grammar(
+    compiler,
+    fmt: dict,
+    *,
+    max_whitespace_cnt: int,
+    tools: list[dict] | None = None,
+):
     """Compile a constrained answer inside Muse Glimmer/Spark channel framing.
 
     Keeps the optional ``to=self`` reasoning channel open on every request
@@ -458,15 +592,46 @@ def compile_muse_glimmer_grammar(compiler, fmt: dict, *, max_whitespace_cnt: int
         "content": fmt,
         "end": "",
     }
+    recipient_pattern = _muse_tool_recipient_pattern(tools) if tools else None
+    if recipient_pattern is not None:
+        turns.append(
+            _muse_tool_calls_format(
+                recipient_pattern, first=True, max_whitespace_cnt=max_whitespace_cnt
+            )
+        )
+        reply_after = {
+            "type": "or",
+            "elements": [
+                answer_after,
+                _muse_tool_calls_format(
+                    recipient_pattern,
+                    first=False,
+                    max_whitespace_cnt=max_whitespace_cnt,
+                ),
+            ],
+        }
+    else:
+        reply_after = answer_after
+    thought_body = {"type": "any_text", "excludes": list(_MUSE_MARKERS)}
+    extra_thoughts = {
+        "type": "star",
+        "content": {
+            "type": "tag",
+            "begin": _MUSE_THINKING_AFTER_HEADER,
+            "content": thought_body,
+            "end": _MUSE_EOM,
+        },
+    }
     for header in _MUSE_THINKING_HEADERS:
-        # Exclude channel markers so reasoning stays inside one to=self block.
         thought = {
             "type": "tag",
             "begin": header,
-            "content": {"type": "any_text", "excludes": list(_MUSE_MARKERS)},
+            "content": thought_body,
             "end": _MUSE_EOM,
         }
-        turns.append({"type": "sequence", "elements": [thought, answer_after]})
+        turns.append(
+            {"type": "sequence", "elements": [thought, extra_thoughts, reply_after]}
+        )
     compiled = compiler.compile_structural_tag(
         {"type": "structural_tag", "format": {"type": "or", "elements": turns}}
     )
