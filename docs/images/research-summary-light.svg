@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 590" width="900" height="590" role="img" aria-label="omlx-research vs jundot/omlx main (dca25f1d)">
+  <rect width="900" height="590" rx="14" fill="#ffffff"/>
+  <text x="24" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#0f172a">omlx-research vs jundot/omlx main (dca25f1d)</text>
+  <text x="24" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#475569">Server E2E Summary · Measured on Apple M5 Max (128 GiB) &amp; Apple M4 Max (36 GiB)</text>
+  <rect x="526" y="18" width="12" height="12" rx="3" fill="#6b829e"/>
+  <text x="544" y="28.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">upstream main (dca25f1d)</text>
+  <rect x="706" y="18" width="12" height="12" rx="3" fill="#059669"/>
+  <text x="724" y="28.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1e293b">omlx-research (102c224b)</text>
+  <g transform="translate(24,72)">
+    <rect width="852" height="178" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="18" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0f172a">Qwen4-35B-A3B · oQ4e</text>
+    <rect x="690.0" y="11" width="146.0" height="20" rx="6" fill="#e2e8f0"/>
+    <text x="763.0" y="24.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#334155">M5 Max 128 GiB · NAX</text>
+    <text x="18" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Follow-up 512Ki</text>
+    <rect x="152" y="46" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="46" width="436.0" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="57" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="57" width="340.3" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="60.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">0.82 → 0.64 s</text>
+    <rect x="758" y="45" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="60" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">-22.0%</text>
+    <text x="18" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Decode 512Ki</text>
+    <rect x="152" y="80" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="80" width="333.8" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="91" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="91" width="436.0" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="94.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">75.1 → 98.1 tok/s</text>
+    <rect x="758" y="79" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="94" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">+30.6%</text>
+    <text x="18" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Peak Memory 1Mi</text>
+    <rect x="152" y="114" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="114" width="436.0" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="125" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="125" width="394.6" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="128.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">56.57 → 51.20 GiB</text>
+    <rect x="758" y="113" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="128" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">-5.37 GiB</text>
+    <rect x="18" y="152" width="816" height="18" rx="5" fill="#ecfdf5"/>
+    <text x="26" y="164.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#047857">FP8 indexer + affine4 MTP head + packed NAX + raw-indexer drop · Cold prefill neutral (±0.6%)</text>
+  </g>
+  <g transform="translate(24,262)">
+    <rect width="852" height="178" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="18" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0f172a">Qwen4-35B-A3B · oQ2.5h</text>
+    <rect x="683.6" y="11" width="152.4" height="20" rx="6" fill="#e2e8f0"/>
+    <text x="759.8" y="24.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#334155">M4 Max 36 GiB · steel</text>
+    <text x="18" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Prefill 512Ki</text>
+    <rect x="152" y="46" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="46" width="405.8" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="57" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="57" width="436.0" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="60.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">993 → 1,067 tok/s</text>
+    <rect x="758" y="45" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="60" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">+7.4%</text>
+    <text x="18" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Decode 110K</text>
+    <rect x="152" y="80" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="80" width="350.8" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="91" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="91" width="436.0" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="94.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">124.0 → 154.1 tok/s</text>
+    <rect x="758" y="79" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="94" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">+24.2%</text>
+    <text x="18" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Peak Memory 512Ki</text>
+    <rect x="152" y="114" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="114" width="436.0" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="125" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="125" width="348.0" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="128.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">27.61 → 22.04 GiB</text>
+    <rect x="758" y="113" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="128" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">-5.57 GiB</text>
+    <rect x="18" y="152" width="816" height="18" rx="5" fill="#ecfdf5"/>
+    <text x="26" y="164.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#047857">1Mi on 36 GiB: main throttled/aborted (400 follow-up) → research completes 1Mi &amp; 200 OK follow-ups</text>
+  </g>
+  <g transform="translate(24,452)">
+    <rect width="852" height="110" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="18" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0f172a">NemoChonk 95B · oQ4e</text>
+    <rect x="645.2" y="11" width="190.8" height="20" rx="6" fill="#e2e8f0"/>
+    <text x="740.6" y="24.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#334155">M5 Max 128 GiB · A8 Prefill</text>
+    <text x="18" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1e293b">Prefill 64Ki</text>
+    <rect x="152" y="46" width="436" height="8" rx="4" fill="#eef2f6"/>
+    <rect x="152" y="46" width="381.6" height="8" rx="4" fill="#6b829e"/>
+    <rect x="152" y="57" width="436" height="10" rx="5" fill="#eef2f6"/>
+    <rect x="152" y="57" width="436.0" height="10" rx="5" fill="#059669"/>
+    <text x="746" y="60.5" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">3,194 → 3,649 tok/s</text>
+    <rect x="758" y="45" width="78" height="22" rx="6" fill="#d1fae5"/>
+    <text x="797.0" y="60" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#065f46">+14.2%</text>
+    <rect x="18" y="84" width="816" height="18" rx="5" fill="#ecfdf5"/>
+    <text x="26" y="96.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#047857">Mistral Large 5 M5 INT8 activation prefill (#6917) — prefill only (32Ki: +14.4%, 64Ki: +14.2%)</text>
+  </g>
+  <text x="24" y="580" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#64748b">All charted bars are unthrottled server E2E runs. Bars scale per metric (longer = faster tok/s; shorter = lower TTFT or peak memory).</text>
+</svg>

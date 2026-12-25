@@ -1,3 +1,99 @@
+# omlx-research
+
+Public integration mirror of [`jundot/omlx`](https://github.com/jundot/omlx) stacking our open upstream PRs and follow-up research PRs on top of upstream `main`.
+Each dated section compares **`jundot/omlx` `main`** against **`omlx-research`** end-to-end (`omlx serve`). Newer updates are prepended at the top; the original upstream `README.md` follows unchanged below.
+
+---
+
+## 2026-12-25 · base `jundot/omlx@dca25f1d` (2026-12-23) · head `102c224b`
+
+### At a Glance (`jundot/omlx` `main` -> `omlx-research`)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/research-summary-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/research-summary-light.svg">
+    <img alt="omlx-research vs jundot/omlx main E2E summary across Qwen4 (M5/M4 Max) and NemoChonk 95B (M5 Max)" src="docs/images/research-summary-light.svg" width="900">
+  </picture>
+</p>
+
+- **Long-context memory & 36 GiB 1Mi viability (Qwen4)**: Cuts peak `phys_footprint` by **-5.57 GiB at 512Ki on M4 Max 36 GiB** (`-20.2%`) and **-5.37 GiB at 1Mi on M5 Max 128 GiB** (`-9.5%`, Metal peak `-6.64 GiB`). On 36 GiB M4 Max, `main` throttles and aborts at 1Mi (with `HTTP 400` on follow-ups), while `omlx-research` completes 1Mi (`25.08 GiB`) and serves both immediate and +15 s follow-ups with **`HTTP 200 OK`**.
+- **Long-context multi-turn TTFT & decode (Qwen4)**: Cuts follow-up TTFT by **-22.0% at 512Ki** and **-23.6% at 1Mi** on M5 Max (`-21.3%` at 256Ki on M4 Max), speeds up long-context decode by **+18.2% / +30.6% / +44.1%** at 256Ki / 512Ki / 1Mi on M5 Max (**+24.2%** at 110K on M4 Max), and cuts M4 Max steel cold prefill TTFT by **-4.9% (256Ki)** and **-6.9% (512Ki)** while keeping M5 Max NAX cold prefill neutral (`±0.6%`).
+- **M5 INT8 (A8) prefill (Mistral Large 5 / NemoChonk 95B)**: Speeds up cold prefill throughput by **+14.4% at 32Ki** and **+14.2% at 64Ki** (`-12.6%` / `-12.5%` TTFT) on M5 Max with unchanged memory footprint (`60.3–60.8 GiB`).
+
+---
+
+### Server E2E — Apple M5 Max 128 GiB (`Qwen4-35B-A3B-oQ4e-mtp`)
+
+| Area | Metric | `jundot/omlx` `main` (`dca25f1d`) | `omlx-research` (`102c224b`) | Delta |
+|---|---|---:|---:|---:|
+| **Prefill** | Cold 256Ki (TTFT · tok/s) | 50.92 s · 5,028 | 51.11 s · 5,009 | +0.4% TTFT (neutral) |
+| | Cold 512Ki (TTFT · tok/s) | 120.42 s · 4,344 | 121.20 s · 4,316 | +0.6% TTFT (neutral) |
+| | Cold 1Mi (TTFT · tok/s) | 304.26 s · 3,420 | 303.95 s · 3,424 | -0.1% TTFT (neutral) |
+| **Follow-up** | 256Ki (TTFT · decode) | 0.48 s · 93.5 tok/s | **0.44 s · 110.6 tok/s** | **-9.4% TTFT · +18.2% decode** |
+| | 512Ki (TTFT · decode) | 0.82 s · 75.1 tok/s | **0.64 s · 98.1 tok/s** | **-22.0% TTFT · +30.6% decode** |
+| | 1Mi (TTFT · decode) | 1.57 s · 51.8 tok/s | **1.20 s · 74.7 tok/s** | **-23.6% TTFT · +44.1% decode** |
+| **Decode** | 4K median (3 turns) | 240.6 tok/s | **245.5 tok/s** | **+2.0%** |
+| **Memory** | Peak footprint 256Ki | 41.99 GiB | **40.76 GiB** | **-1.23 GiB (-2.9%)** |
+| | Peak footprint 512Ki | 47.18 GiB | **44.54 GiB** | **-2.64 GiB (-5.6%)** |
+| | Peak footprint 1Mi | 56.57 GiB | **51.20 GiB** | **-5.37 GiB (-9.5%)*** |
+
+- **Hardware / Model**: Apple M5 Max 128 GiB · macOS 27.2.1 · `Qwen4-35B-A3B-oQ4e-mtp`
+- **Serving config**: backbone KV `affine4` · PLE RAM resident · A8 `ON (min_tokens=128)` · NAX kernels · adaptive MTP · `temperature=0` · ABBA (2 runs each at 256Ki/512Ki, 1 run at 1Mi) · cold `cached_tokens=0` · 0 memory throttling across all runs · `omlx-research` enables **`qwen4_qsa_indexer_kv_dtype="fp8"`** and **`mtp_head_kv_scheme="affine4"`**.
+- *\*1Mi Metal peak memory drops from `54.74 GiB` to `48.10 GiB` (**`-6.64 GiB`**) as packed NAX sparse-GQA (`#16`) eliminates the 2 GiB dense K/V copy spike.*
+
+### Server E2E — Apple M4 Max 36 GiB (`Qwen4-35B-A3B-oQ2.5h-mtp-mlfix`)
+
+| Area | Metric | `jundot/omlx` `main` (`dca25f1d`) | `omlx-research` (`102c224b`) | Delta |
+|---|---|---:|---:|---:|
+| **Prefill** | Cold 110K (TTFT · tok/s) | 94.86 s · 1,156 | **91.89 s · 1,193** | **-3.1% TTFT (+3.2% tok/s)** |
+| | Cold 256Ki (TTFT · tok/s) | 233.68 s · 1,095 | **222.13 s · 1,152** | **-4.9% TTFT (+5.2% tok/s)** |
+| | Cold 512Ki (TTFT · tok/s) | 526.70 s · 993 | **490.36 s · 1,067** | **-6.9% TTFT (+7.4% tok/s)** |
+| | Cold 1Mi (1,040,708 tok) | *throttled / aborted*† | **1,159.6 s · 897 (`200 OK`)** | **completes on 36 GiB** |
+| **Follow-up** | 256Ki (+15 s: TTFT · decode) | 0.75 s · 59.6 tok/s | **0.59 s · 68.9 tok/s** | **-21.3% TTFT · +15.5% decode** |
+| | 512Ki (+15 s: TTFT · decode) | *throttled (excluded)*† | **0.81 s · 63.9 tok/s** | **unthrottled** |
+| | 1Mi (immediate / +15 s) | `HTTP 400` / `HTTP 400` | **`200` (2.52 s) / `200` (2.84 s · 62.0 tok/s)** | **guard fixed** |
+| **Decode** | 4K median (3 turns) | 152.2 tok/s | 149.5 tok/s | -1.8% |
+| | 110K follow-up (3,500 tok) | 124.0 tok/s | **154.1 tok/s** | **+24.2%** |
+| **Memory** | Peak footprint 256Ki | 21.90 GiB | **19.16 GiB** | **-2.74 GiB (-12.5%)** |
+| | Peak footprint 512Ki | 27.61 GiB | **22.04 GiB** | **-5.57 GiB (-20.2%)** |
+| | Peak footprint 1Mi | 28.92 GiB *(aborted)* | **25.08 GiB** | **-3.84 GiB+ (fits in 36 GiB)** |
+
+- **Hardware / Model**: Apple M4 Max 36 GiB · macOS 27.2.1 · `Qwen4-35B-A3B-oQ2.5h-mtp-mlfix`
+- **Serving config**: backbone KV `affine4` · PLE SSD `mmap` · A8 `OFF` · steel kernels · adaptive MTP · `temperature=0` · cold `cached_tokens=0` · `omlx-research` enables **`qwen4_qsa_indexer_kv_dtype="fp8"`** and **`mtp_head_kv_scheme="affine4"`**.
+- *†Throttled `main` speed numbers are excluded: at 512Ki follow-up, `main` triggered `adaptive_prefill_throttle` (LRU eviction pause at `27.61 GiB`), whereas `omlx-research` ran with zero throttling (`22.04 GiB`). At 1Mi on 36 GiB, `main` exceeded `max_bytes` from 36K tokens (`chunk -> 32`, 10,758 warnings) and aborted with empty output after 51.8 min, while `omlx-research` recorded zero `max_bytes` warnings and passed needle recall (`needle_ok=true`) plus both follow-ups.*
+
+### Server E2E — Apple M5 Max 128 GiB (`NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp`)
+
+| Area | Metric | `jundot/omlx` `main` (`dca25f1d`) | `omlx-research` (`102c224b`) | Delta |
+|---|---|---:|---:|---:|
+| **Prefill** | Cold 32Ki (33,013 tok: TTFT · tok/s) | 9.94 s · 3,323 | **8.69 s · 3,801** | **-12.6% TTFT (+14.4% tok/s)** |
+| | Cold 64Ki (65,861 tok: TTFT · tok/s) | 20.62 s · 3,194 | **18.05 s · 3,649** | **-12.5% TTFT (+14.2% tok/s)** |
+| **Memory** | Peak footprint (32Ki / 64Ki) | 60.33 / 60.84 GiB | 60.35 / 60.52 GiB | unchanged |
+
+- **Hardware / Model**: Apple M5 Max 128 GiB · macOS 27.2.1 · `NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp`
+- **Serving config**: KV `bf16` · `a8_prefill_enabled=True (min_tokens=128)` (`Mistral Large 5 A8 prefill on 228 modules` in `omlx-research`) · MTP `ON` · `temperature=0` · ABBA (2 runs each with pre-warm + inter-run cooldown) · cold `cached_tokens=0` · all `needle_ok=true`.
+
+---
+
+### Stacked PRs on `jundot/omlx@dca25f1d` (9 PRs)
+
+| Category | Fork PR | Upstream | One-line Summary |
+|---|---|---|---|
+| **Qwen4 KV / QSA** | [#2](https://github.com/DT-HJ/omlx-research/pull/2) | [jundot/omlx#6938](https://github.com/jundot/omlx/pull/6938) | Opt-in FP8 pooled QSA indexer keys with fused Metal/NAX scoring kernels. |
+| | [#3](https://github.com/DT-HJ/omlx-research/pull/3), [#15](https://github.com/DT-HJ/omlx-research/pull/15) | [jundot/omlx#6939](https://github.com/jundot/omlx/pull/6939) | Drop historical raw QSA indexer keys (64-tok rolling tail) + `TransformersQSAKVCache.trim`. |
+| | [#16](https://github.com/DT-HJ/omlx-research/pull/16) | research only | Packed `affine4`/`affine8` sparse-GQA kernels (steel & NAX) skipping dense K/V copy on long histories. |
+| **Qwen4 MTP** | [#17](https://github.com/DT-HJ/omlx-research/pull/17) | research only | Opt-in `mtp_head_kv_scheme` (`affine8`/`affine4`) cutting MTP head KV memory up to 72%. |
+| **Memory Guard** | [#18](https://github.com/DT-HJ/omlx-research/pull/18) | research only | Cap & reclaim MTP sidecars under pressure, align short quantized QSA pricing, extend cleanup wait to 15 s. |
+| **Mistral 5 A8** | [#1](https://github.com/DT-HJ/omlx-research/pull/1) | [jundot/omlx#6917](https://github.com/jundot/omlx/pull/6917) | M5 INT8 activation (A8) prefill for Mistral Large 5 dense projections and routed experts. |
+| **Trellis SIMD** | [#4](https://github.com/DT-HJ/omlx-research/pull/4) | [jundot/omlx#6974](https://github.com/jundot/omlx/pull/6974) | Enable dense Trellis `EXPAND` prefill path on non-NAX GPUs (M1–M4). |
+| | [#5](https://github.com/DT-HJ/omlx-research/pull/5) | [jundot/omlx#6975](https://github.com/jundot/omlx/pull/6975) | Use `BM=32` for dense non-NAX Trellis MoE prefill above chunk threshold. |
+| **Muse Glimmer** | [#6](https://github.com/DT-HJ/omlx-research/pull/6) | [jundot/omlx#7028](https://github.com/jundot/omlx/pull/7028) | Normalize dotted bare tool names emitted by Muse Glimmer 1.5 in the ATEM parser. |
+
+---
+
+> Below is the original upstream [`jundot/omlx`](https://github.com/jundot/omlx) README (unchanged).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-rounded-dark.svg" width="140">
