@@ -5,7 +5,7 @@ Each dated section compares **`jundot/omlx` `main`** against **`omlx-research`**
 
 ---
 
-## 2026-12-25 · base `jundot/omlx@dca25f1d` (2026-12-23) · head `102c224b`
+## 2026-12-26 · base `jundot/omlx@dca25f1d` (2026-12-23) · head `1b33cbbf`
 
 ### At a Glance (`jundot/omlx` `main` -> `omlx-research`)
 
@@ -20,6 +20,7 @@ Each dated section compares **`jundot/omlx` `main`** against **`omlx-research`**
 - **Long-context memory & 36 GiB 1Mi viability (Qwen4)**: Cuts peak `phys_footprint` by **-5.57 GiB at 512Ki on M4 Max 36 GiB** (`-20.2%`) and **-5.37 GiB at 1Mi on M5 Max 128 GiB** (`-9.5%`, Metal peak `-6.64 GiB`). On 36 GiB M4 Max, `main` throttles and aborts at 1Mi (with `HTTP 400` on follow-ups), while `omlx-research` completes 1Mi (`25.08 GiB`) and serves both immediate and +15 s follow-ups with **`HTTP 200 OK`**.
 - **Long-context multi-turn TTFT & decode (Qwen4)**: Cuts follow-up TTFT by **-22.0% at 512Ki** and **-23.6% at 1Mi** on M5 Max (`-21.3%` at 256Ki on M4 Max), speeds up long-context decode by **+18.2% / +30.6% / +44.1%** at 256Ki / 512Ki / 1Mi on M5 Max (**+24.2%** at 110K on M4 Max), and cuts M4 Max steel cold prefill TTFT by **-4.9% (256Ki)** and **-6.9% (512Ki)** while keeping M5 Max NAX cold prefill neutral (`±0.6%`).
 - **M5 INT8 (A8) prefill (Mistral Large 5 / NemoChonk 95B)**: Speeds up cold prefill throughput by **+14.4% at 32Ki** and **+14.2% at 64Ki** (`-12.6%` / `-12.5%` TTFT) on M5 Max with unchanged memory footprint (`60.3–60.8 GiB`).
+- **Constrained decoding & tool calling (Muse Glimmer 1.5 + DFlash2)**: Eliminates 32-space JSON padding across unprompted `json_schema` requests, boosts decode speed by **+7.7% to +137.8%** (up to **121.6 tok/s**, DFlash2 **2.55 -> 6.29 tok/cycle**, acceptance **59.7% -> 88.1%** on `rgb_colors`), and restores `tools` + `response_format` parallel ATEM tool calls (**0 -> 2 calls** at **116.9 tok/s**, DFlash2 **6.22 tok/cycle / 91.0%**) with zero rejected tokens or server errors.
 
 ---
 
@@ -74,9 +75,26 @@ Each dated section compares **`jundot/omlx` `main`** against **`omlx-research`**
 - **Hardware / Model**: Apple M5 Max 128 GiB · macOS 27.2.1 · `NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp`
 - **Serving config**: KV `bf16` · `a8_prefill_enabled=True (min_tokens=128)` (`Mistral Large 5 A8 prefill on 228 modules` in `omlx-research`) · MTP `ON` · `temperature=0` · ABBA (2 runs each with pre-warm + inter-run cooldown) · cold `cached_tokens=0` · all `needle_ok=true`.
 
+### Server E2E — Apple M5 Max 128 GiB (`Muse-Glimmer-1.5-30B-oQ4e` + DFlash2)
+
+| Area | Case | `#6742` only (`899019bc`)* | `omlx-research` (`1b33cbbf`) | Delta |
+|---|---|---:|---:|---:|
+| **`json_schema`** *(no prompt hint)* | `bat_ball` (`/v1/chat/completions`) | 178 tok (pad32) · 90.2 tok/s · DFlash 4.25 (81.2%) | **126 tok (0 pad) · 97.1 tok/s · DFlash 4.54 (82.2%)** | **-29.0% tok · +7.7% tok/s · 0 pad** |
+| | `temp_convert` (`/v1/chat/completions`) | 179 tok (pad32) · 89.1 tok/s · DFlash 4.45 (83.7%) | **132 tok (0 pad) · 119.6 tok/s · DFlash 5.94 (87.8%)** | **-26.3% tok · +34.3% tok/s · +4.1 pp** |
+| | `rgb_colors` (`/v1/chat/completions`) | 193 tok · 51.1 tok/s · DFlash 2.55 (59.7%) | **90 tok · 121.6 tok/s · DFlash 6.29 (88.1%)** | **-53.4% tok · +137.8% tok/s · +28.4 pp** |
+| | `calendar` (`/v1/responses`) | 120 tok (pad32) · 1.66 s · DFlash 4.17 (81.8%) | **133 tok (0 pad) · 1.57 s · DFlash 5.15 (81.0%)** | **-5.4% time · +23.5% tok/cyc · 0 pad** |
+| **`tools` + `response_format`** | Turn 1 (`get_weather` + `search_web`) | `stop`, **0 calls** (hallucinated `18.5°C`) · 51.9 tok/s · DFlash 2.78 (62.7%) | **`tool_calls`, 2 parallel calls** · **116.9 tok/s** · DFlash **6.22 (91.0%)** | **tool calling restored** |
+| | Turn 2 after tool results -> JSON | *skipped (no turn-1 calls)* | **`stop`, valid JSON** (`temperature_c: 12`) · **77.7 tok/s** · DFlash **4.25 (79.4%)** | **end-to-end tool loop** |
+| | Direct math (no tool needed) | `stop` `{"product": 42}` · 65.0 tok/s · DFlash 3.36 (70.8%) | **`stop` `{"product": 42}` · 91.5 tok/s · DFlash 4.93 (80.3%)** | **+40.8% tok/s · +9.5 pp** |
+| **Concurrent** *(DFlash active)* | `conc_a` (JSON) + `conc_b` (`tools`+JSON) | `conc_a` 127 tok (pad32); `conc_b` **`stop`, 0 calls** | **`conc_a` 79 tok (0 pad); `conc_b` `tool_calls` (1 call)** | **concurrent tools restored** |
+
+- **Hardware / Model**: Apple M5 Max 128 GiB · macOS 27.2.1 · `Muse-Glimmer-1.5-30B-oQ4e` (official `chat_template.jinja` `SHA-256: ea996e9c9830`) + `allwastedtime/Muse-Glimmer-1.5-30B-assistant-oQ4e` (`dflash2`, `block=9`, `adaptive=True`)
+- **Serving config**: isolated `omlx serve --no-cache --headless` (`cached_tokens=0`) · KV `affine4` (`4.0` bit, `turboquant_skip_last=False`) · `a8_prefill_enabled=True (min_tokens=128)` (identical `oQ A8` kernels on both builds) · `temperature=0.0` · `reasoning_effort="low"` · `xgrammar 0.2.9` · ABBA (2 measured runs each after a full-suite warm-up pass) · zero `GrammarMatcher rejected token` and zero server `ERROR`/`Traceback` lines across all 4 runs.
+- *\*Baseline uses `#6742` (`899019bc`) rather than unmodified `dca25f1d`, because `dca25f1d` lacks Muse Glimmer channel structural-tag framing for `response_format` (`jundot/omlx#6739`).*
+
 ---
 
-### Stacked PRs on `jundot/omlx@dca25f1d` (9 PRs)
+### Stacked PRs on `jundot/omlx@dca25f1d` (11 fork PRs + upstream `#6742`)
 
 | Category | Fork PR | Upstream | One-line Summary |
 |---|---|---|---|
@@ -89,6 +107,9 @@ Each dated section compares **`jundot/omlx` `main`** against **`omlx-research`**
 | **Trellis SIMD** | [#4](https://github.com/DT-HJ/omlx-research/pull/4) | [jundot/omlx#6974](https://github.com/jundot/omlx/pull/6974) | Enable dense Trellis `EXPAND` prefill path on non-NAX GPUs (M1–M4). |
 | | [#5](https://github.com/DT-HJ/omlx-research/pull/5) | [jundot/omlx#6975](https://github.com/jundot/omlx/pull/6975) | Use `BM=32` for dense non-NAX Trellis MoE prefill above chunk threshold. |
 | **Muse Glimmer** | [#6](https://github.com/DT-HJ/omlx-research/pull/6) | [jundot/omlx#7028](https://github.com/jundot/omlx/pull/7028) | Normalize dotted bare tool names emitted by Muse Glimmer 1.5 in the ATEM parser. |
+| | [#20](https://github.com/DT-HJ/omlx-research/pull/20) | research only | Pass `json_schema` `response_format` into Muse Glimmer / Spark chat template when xgrammar is active. |
+| | — (`c00764c6`) | [jundot/omlx#6742](https://github.com/jundot/omlx/pull/6742) | External prerequisite PR wrapping Muse Glimmer grammar-constrained output in channel structural tags. |
+| | [#21](https://github.com/DT-HJ/omlx-research/pull/21) | research only | Allow ATEM tool calls, pre-tool `to=commentary`, and repeated `to=self` reasoning in Muse Glimmer grammar. |
 
 ---
 
