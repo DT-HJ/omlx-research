@@ -178,10 +178,12 @@ def configure_qwen4_exp_runtime(
     *,
     mtp_enabled: bool = False,
     qsa_indexer_kv_dtype: str = "bf16",
+    mtp_head_kv_scheme: str = "bf16",
 ) -> str:
     """Select PLE storage, QSA indexer dtype, and optional Lightning MTP."""
     apply_mlx_vlm_qwen4_exp_compat_patch()
     from mlx_vlm.models.qwen4_exp.language import (
+        configure_mtp_head_kv_runtime,
         configure_mtp_runtime,
         configure_ple_runtime,
         configure_qsa_indexer_runtime,
@@ -191,7 +193,14 @@ def configure_qwen4_exp_runtime(
     resolved_idx_dtype = configure_qsa_indexer_runtime(
         indexer_kv_dtype=qsa_indexer_kv_dtype
     )
+    resolved_head_scheme = configure_mtp_head_kv_runtime(scheme=mtp_head_kv_scheme)
     mtp_runtime = configure_mtp_runtime(model_path, enabled=mtp_enabled)
+    if mtp_runtime.enabled and resolved_head_scheme != "bf16":
+        logger.info(
+            "Qwen4-Exp MTP head K/V cache format for %s: %s",
+            model_path,
+            resolved_head_scheme,
+        )
     logger.info("Qwen4-Exp PLE mode for %s: %s", model_path, resolved)
     if resolved_idx_dtype == "fp8":
         logger.info("Qwen4-Exp QSA FP8 indexer enabled for %s", model_path)

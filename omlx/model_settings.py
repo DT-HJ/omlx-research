@@ -518,6 +518,8 @@ class ModelSettings:
             continuous batches fall back to standard decoding automatically. Compatible
             model_types: qwen3_5*, qwen3_6*, deepseek_v4*. Mutually exclusive with
             dflash_enabled.
+        mtp_head_kv_scheme: Qwen4 only. K/V cache format of the embedded MTP
+            head: "bf16" (default), "affine8" or "affine4" (group size 64).
         vlm_mtp_enabled: Enable VLM MTP speculative decoding via an external assistant
             drafter (mlx-vlm 191d7c8+). Target = Gemma4 VLM body, drafter must be a
             "gemma4_assistant" model. Mutually exclusive with processor-backed
@@ -684,6 +686,11 @@ class ModelSettings:
     # Draft exactly this many tokens every cycle, with no adaptive controller.
     # Takes precedence over mtp_adaptive_max_depth; None = adaptive.
     mtp_fixed_depth: Optional[int] = None
+    # K/V cache format of the Qwen4 embedded MTP head: "bf16", "affine8" or
+    # "affine4". The head keeps its own K/V history (plus a snapshot of it for
+    # follow-up turns). The backbone verifies every draft, so a quantized head
+    # can change the acceptance rate, not the accepted text.
+    mtp_head_kv_scheme: str = "bf16"
 
     # VLM MTP speculative decoding via external MTP drafter (mlx-vlm f96138e+).
     # Supported drafter types: gemma4_assistant (for Gemma 4 VLMs), qwen3_5_mtp
@@ -769,6 +776,13 @@ class ModelSettings:
                 f"got {self.qwen4_qsa_indexer_kv_dtype!r}"
             )
         self.qwen4_qsa_indexer_kv_dtype = normalized_idx
+        normalized_head = str(self.mtp_head_kv_scheme or "bf16").strip().lower()
+        if normalized_head not in ("bf16", "affine8", "affine4"):
+            raise ValueError(
+                "mtp_head_kv_scheme must be 'bf16', 'affine8' or 'affine4', "
+                f"got {self.mtp_head_kv_scheme!r}"
+            )
+        self.mtp_head_kv_scheme = normalized_head
         # Native MTP is mutually exclusive with DFlash (also speculative).
         # Reject the combo at construction time so the conflict surfaces in
         # the admin UI / API rather than at model load. TurboQuant KV is
