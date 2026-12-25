@@ -125,6 +125,7 @@ _BACKFILL_CHECKED_MAX_ENTRIES = 4096
 # of an interactive conversation.  The entries are keyed by the *same* chain
 # hash as the backbone block and are dropped with that block/hash lifecycle.
 _MTP_PREFIX_SNAPSHOT_MAX_ENTRIES = 4
+_MTP_PREFIX_SNAPSHOT_MAX_BYTES = 2 * 1024**3
 
 
 # Bounded paged-SSD restore (see _drop_superseded_arrays_snapshots and
@@ -144,6 +145,37 @@ _RESTORE_BOUND_MIN_TOKENS = 65536
 # Depth bound for collecting a rebuilt cache object's arrays (CacheList ->
 # SizedArraysCache -> ArraysCache -> list -> array is four levels).
 _RESTORED_ARRAYS_MAX_DEPTH = 8
+
+
+def _estimate_mtp_snapshot_nbytes(snapshot: Any) -> int:
+    total = 0
+    seen: set[int] = set()
+    stack: list[tuple[Any, int]] = [(snapshot, 0)]
+    while stack:
+        obj, depth = stack.pop()
+        if obj is None or depth > _RESTORED_ARRAYS_MAX_DEPTH:
+            continue
+        obj_id = id(obj)
+        if obj_id in seen:
+            continue
+        seen.add(obj_id)
+        if isinstance(obj, (bytes, bytearray, memoryview)):
+            total += len(obj)
+            continue
+        nbytes = getattr(obj, "nbytes", None)
+        if isinstance(nbytes, int) and hasattr(obj, "shape"):
+            total += max(0, nbytes)
+            continue
+        if isinstance(obj, (list, tuple, set)):
+            for item in obj:
+                stack.append((item, depth + 1))
+        elif isinstance(obj, dict):
+            for item in obj.values():
+                stack.append((item, depth + 1))
+        elif hasattr(obj, "__dict__"):
+            for item in vars(obj).values():
+                stack.append((item, depth + 1))
+    return total
 
 
 def _restored_cache_arrays(
@@ -355,6 +387,7 @@ class BlockAwarePrefixCache(CacheManager):
         # callbacks, so use a private lock rather than relying on the GIL for
         # the multi-step LRU operations.
         self._mtp_prefix_snapshots: OrderedDict[bytes, tuple[int, Any]] = OrderedDict()
+        self._mtp_prefix_snapshot_nbytes: dict[bytes, int] = {}
         self._mtp_prefix_snapshot_lock = threading.RLock()
 
         # Callback for restoring cold blocks (deprecated in paged SSD-only mode)
@@ -5630,6 +5663,13 @@ class BlockAwarePrefixCache(CacheManager):
                 i + 1,
             )
 
+    def _mtp_snapshot_nbytes_map(self) -> dict[bytes, int]:
+        nbytes_map = getattr(self, "_mtp_prefix_snapshot_nbytes", None)
+        if nbytes_map is None:
+            nbytes_map = {}
+            self._mtp_prefix_snapshot_nbytes = nbytes_map
+        return nbytes_map
+
     def _on_block_hash_dropped(self, block_hash: bytes) -> None:
         """Drop the prefix-index entry for a dead block-hash association.
 
@@ -5641,12 +5681,14 @@ class BlockAwarePrefixCache(CacheManager):
         self._prefix_index.pop(block_hash, None)
         with self._mtp_prefix_snapshot_lock:
             self._mtp_prefix_snapshots.pop(block_hash, None)
+            self._mtp_snapshot_nbytes_map().pop(block_hash, None)
 
     def _on_hash_map_cleared(self) -> None:
         """Drop all prefix-index entries after a wholesale hash-map clear."""
         self._prefix_index.clear()
         with self._mtp_prefix_snapshot_lock:
             self._mtp_prefix_snapshots.clear()
+            self._mtp_snapshot_nbytes_map().clear()
 
     def _mtp_prefix_chain_tip(
         self,
@@ -5710,9 +5752,12 @@ class BlockAwarePrefixCache(CacheManager):
         )
         if tip is None or snapshot is None:
             return False
+        snapshot_bytes = _estimate_mtp_snapshot_nbytes(snapshot)
         with self._mtp_prefix_snapshot_lock:
             snapshots = self._mtp_prefix_snapshots
+            nbytes_map = self._mtp_snapshot_nbytes_map()
             snapshots[tip] = (int(boundary_tokens), snapshot)
+            nbytes_map[tip] = snapshot_bytes
             snapshots.move_to_end(tip)
             # As in the tail index, sidecars of shared tails have their own cap.
             while len(snapshots) > _MTP_PREFIX_SNAPSHOT_MAX_ENTRIES:
@@ -5724,7 +5769,34 @@ class BlockAwarePrefixCache(CacheManager):
                 else:
                     break
                 del snapshots[victim]
+                nbytes_map.pop(victim, None)
+            max_bytes = getattr(
+                self, "_mtp_prefix_snapshot_max_bytes", _MTP_PREFIX_SNAPSHOT_MAX_BYTES
+            )
+            if max_bytes > 0:
+                total_bytes = sum(nbytes_map.values())
+                while len(snapshots) > 1 and total_bytes > max_bytes:
+                    victim = next(iter(snapshots))
+                    if victim == tip:
+                        break
+                    del snapshots[victim]
+                    total_bytes -= nbytes_map.pop(victim, 0)
         return True
+
+    def mtp_prefix_snapshot_bytes(self) -> int:
+        """Return total estimated bytes held by in-memory MTP prefix snapshots."""
+        with self._mtp_prefix_snapshot_lock:
+            return sum(self._mtp_snapshot_nbytes_map().values())
+
+    def clear_mtp_prefix_snapshots(self) -> tuple[int, int]:
+        """Drop all in-memory MTP prefix sidecars; return (count, bytes)."""
+        with self._mtp_prefix_snapshot_lock:
+            nbytes_map = self._mtp_snapshot_nbytes_map()
+            count = len(self._mtp_prefix_snapshots)
+            freed_bytes = sum(nbytes_map.values())
+            self._mtp_prefix_snapshots.clear()
+            nbytes_map.clear()
+        return count, freed_bytes
 
     def restore_mtp_prefix_snapshot(
         self,
@@ -5867,6 +5939,7 @@ class BlockAwarePrefixCache(CacheManager):
         self._prefix_index.clear()
         with self._mtp_prefix_snapshot_lock:
             self._mtp_prefix_snapshots.clear()
+            self._mtp_snapshot_nbytes_map().clear()
         # Session-scoped lineage state is tied to the block lifecycle: with
         # every block wiped, stale entries would misclassify freshly stored
         # blocks during recovery — e.g. a surviving store-tip hash makes the
