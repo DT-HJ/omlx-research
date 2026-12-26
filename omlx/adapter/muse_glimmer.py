@@ -30,6 +30,7 @@ import re
 from typing import Any
 
 from ..api.grammar import mark_grammar_thinking_phase
+from ..api.tool_calling import coerce_numeric_scalar
 from ..utils.tokenizer import create_streaming_detokenizer
 from .output_parser import (
     OutputParserFinalizeResult,
@@ -301,11 +302,9 @@ def _coerce_param_value(raw: str, schema: dict[str, Any] | None) -> Any:
             return True
         if raw.strip() == "false":
             return False
-    if schema_type in ("integer", "number"):
-        try:
-            return int(raw.strip()) if schema_type == "integer" else float(raw.strip())
-        except ValueError:
-            pass
+    ok, coerced = coerce_numeric_scalar(raw, schema)
+    if ok:
+        return coerced
     stripped = raw.strip()
     if stripped == "null":
         return None

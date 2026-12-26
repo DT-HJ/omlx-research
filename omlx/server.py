@@ -5764,7 +5764,9 @@ async def create_chat_completion(
 
             # Protocol parsers can return structured tool_calls directly.
             if output.tool_calls:
-                tool_calls = _convert_parser_tool_calls(output.tool_calls)
+                tool_calls = _convert_parser_tool_calls(
+                    output.tool_calls, tools=tools_for_template
+                )
                 cleaned_text = regular_content
             else:
                 extraction = extract_tool_calls_with_thinking(
@@ -7490,7 +7492,9 @@ async def stream_chat_completion(
     terminal_tool_calls_authoritative = bool(last_output and last_output.tool_calls)
     if last_output and last_output.tool_calls:
         # Protocol parser already extracted structured tool calls.
-        tool_calls = _convert_parser_tool_calls(last_output.tool_calls)
+        tool_calls = _convert_parser_tool_calls(
+            last_output.tool_calls, tools=kwargs.get("tools")
+        )
         cleaned_text = ""
     elif has_tools:
         # Separate thinking from content, then parse tool calls from content
@@ -8109,7 +8113,9 @@ async def stream_anthropic_messages(
     parse_errors: tuple = ()
     if last_output and last_output.tool_calls:
         # Protocol parser already extracted structured tool calls.
-        tool_calls = _convert_parser_tool_calls(last_output.tool_calls)
+        tool_calls = _convert_parser_tool_calls(
+            last_output.tool_calls, tools=kwargs.get("tools")
+        )
     elif kwargs.get("tools"):
         # Non-Harmony: separate thinking, then parse tool calls from content
         # (falls back to thinking content for small models)
@@ -8718,7 +8724,9 @@ async def create_anthropic_message(
 
             # Protocol parsers can return structured tool_calls directly.
             if output.tool_calls:
-                tool_calls = _convert_parser_tool_calls(output.tool_calls)
+                tool_calls = _convert_parser_tool_calls(
+                    output.tool_calls, tools=internal_tools
+                )
                 cleaned_text = regular_content
             else:
                 extraction = extract_tool_calls_with_thinking(
@@ -9585,7 +9593,9 @@ async def create_response(
 
             # Parse tool calls
             if output.tool_calls:
-                tool_calls = _convert_parser_tool_calls(output.tool_calls)
+                tool_calls = _convert_parser_tool_calls(
+                    output.tool_calls, tools=parser_tools
+                )
                 cleaned_text = regular_content
                 cleaned_thinking = sanitize_tool_call_markup(
                     thinking_content, engine.tokenizer
@@ -10137,7 +10147,9 @@ async def stream_responses_api(
     parse_errors: tuple = ()
     cleaned_text = accumulated_text
     if last_output and last_output.tool_calls:
-        tool_calls = _convert_parser_tool_calls(last_output.tool_calls)
+        tool_calls = _convert_parser_tool_calls(
+            last_output.tool_calls, tools=parser_tools
+        )
         cleaned_text = ""
     elif has_tools:
         thinking_content, regular_content = extract_thinking(
